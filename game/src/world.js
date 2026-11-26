@@ -1,124 +1,225 @@
-// The game's rules and state, with no drawing and no browser in it: the player's paddle, the
-// pool of falling blocks and coins, spawning, collisions, score, lives and level. step() advances
-// one fixed step and returns what happened as bit flags, so the caller can react without the
-// world knowing about screens or sound. Nothing here allocates after createWorld returns.
-import { BLOCK, COIN, FIELD, LEVEL, LIVES, PLAYER, POOL_SIZE } from './config.js';
+// Mission state, target ring sequence, runway approach tracking, and score breakdown.
 
-export const KIND_BLOCK = 0;
-export const KIND_COIN = 1;
+import { MISSION, TERRAIN } from './config.js';
+import { createAircraft, stepAircraft } from './flight-model.js';
+import { createTerrain } from './terrain.js';
+import { createRandom } from './random.js';
 
-export const EVENT_HIT = 1;
-export const EVENT_COIN = 2;
-export const EVENT_OVER = 4;
+export const PHASE_RINGS = 'rings';
+export const PHASE_APPROACH = 'approach';
+export const PHASE_LANDED = 'landed';
+export const PHASE_CRASHED = 'crashed';
 
-function overlaps(a, b) {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
+export function createWorld(seed = 1) {
+  let currentSeed = seed;
+  let terrain = createTerrain(currentSeed);
+  let plane = createAircraft();
+  let rings = [];
+  let nextRingIndex = 0;
+  let phase = PHASE_RINGS;
+  let elapsed = 0;
+  let ringsCleared = 0;
+  let scoreBreakdown = {
+    rings: 0,
+    landing: 0,
+    fuel: 0,
+    hull: 0,
+    total: 0,
+    grade: 'A',
+  };
+  let bannerText = 'CLIMB THROUGH VALLEY RINGS';
 
-export function createWorld(random) {
-  const player = { x: 0, y: FIELD.groundY - PLAYER.height, width: PLAYER.width, height: PLAYER.height, invulnerable: 0 };
-  const items = [];
-  for (let index = 0; index < POOL_SIZE; index += 1) {
-    items.push({ active: false, kind: KIND_BLOCK, x: 0, y: 0, width: 0, height: 0, speed: 0 });
-  }
-  const state = { player, items, score: 0, lives: LIVES, level: 1, elapsed: 0, blockTimer: 0, coinTimer: 0 };
+  function buildRings(s) {
+    const rand = createRandom(s * 3571 + 99);
+    const list = [];
+    const startZ = 820;
+    const endZ = TERRAIN.runwayZStart - 950;
+    const stepZ = (endZ - startZ) / (MISSION.ringCount - 1);
 
-  function reset() {
-    player.x = (FIELD.width - player.width) / 2;
-    player.invulnerable = 0;
-    for (const item of items) item.active = false;
-    state.score = 0;
-    state.lives = LIVES;
-    state.level = 1;
-    state.elapsed = 0;
-    state.blockTimer = BLOCK.interval;
-    state.coinTimer = COIN.interval;
-  }
-
-  function freeItem() {
-    for (let index = 0; index < items.length; index += 1) if (!items[index].active) return items[index];
-    return null;
-  }
-
-  function spawnBlock() {
-    const item = freeItem();
-    if (item === null) return;
-    item.active = true;
-    item.kind = KIND_BLOCK;
-    item.width = BLOCK.minWidth + random() * (BLOCK.maxWidth - BLOCK.minWidth);
-    item.height = BLOCK.height;
-    item.x = random() * (FIELD.width - item.width);
-    item.y = -item.height;
-    item.speed = BLOCK.speed + BLOCK.speedPerLevel * (state.level - 1) + random() * BLOCK.speedJitter;
-  }
-
-  function spawnCoin() {
-    const item = freeItem();
-    if (item === null) return;
-    item.active = true;
-    item.kind = KIND_COIN;
-    item.width = COIN.size;
-    item.height = COIN.size;
-    item.x = random() * (FIELD.width - item.width);
-    item.y = -item.height;
-    item.speed = COIN.speed + COIN.speedPerLevel * (state.level - 1);
-  }
-
-  function blockInterval() {
-    return Math.max(BLOCK.minInterval, BLOCK.interval * BLOCK.intervalScale ** (state.level - 1));
-  }
-
-  /**
-   * One fixed step. `direction` is -1, 0 or 1 (left, still, right). With `harmless` set (the title
-   * screen's backdrop) things fall but nothing touches the player and nothing scores.
-   */
-  function step(dt, direction, harmless) {
-    let events = 0;
-    state.elapsed += dt;
-    state.level = Math.min(LEVEL.max, 1 + Math.floor(state.elapsed / LEVEL.seconds));
-
-    player.x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * dt));
-    if (player.invulnerable > 0) player.invulnerable = Math.max(0, player.invulnerable - dt);
-
-    state.blockTimer -= dt;
-    if (state.blockTimer <= 0) {
-      spawnBlock();
-      state.blockTimer += blockInterval();
+    for (let i = 0; i < MISSION.ringCount; i += 1) {
+      const z = startZ + i * stepZ;
+      const t = i / (MISSION.ringCount - 1);
+      // Scenic S-curve over the valley, then align toward runway centerline
+      const sway = Math.sin(t * Math.PI * 2.1) * 190 * (1 - t * 0.65);
+      const x = sway + (rand() - 0.5) * 36 * (1 - t);
+      const ground = terrain.heightAt(x, z);
+      const altitudeCurve = i < 4 ? 110 + i * 22 : 175 - (i - 4) * 26;
+      const y = Math.max(ground + 52, altitudeCurve);
+      list.push({
+        id: i + 1,
+        x,
+        y,
+        z,
+        radius: MISSION.ringRadius,
+        cleared: false,
+        missed: false,
+      });
     }
-    state.coinTimer -= dt;
-    if (state.coinTimer <= 0) {
-      spawnCoin();
-      state.coinTimer += COIN.interval + random() * COIN.intervalJitter;
+    return list;
+  }
+
+  function reset(newSeed = currentSeed) {
+    currentSeed = newSeed;
+    terrain = createTerrain(currentSeed);
+    plane = createAircraft();
+    rings = buildRings(currentSeed);
+    nextRingIndex = 0;
+    phase = PHASE_RINGS;
+    elapsed = 0;
+    ringsCleared = 0;
+    scoreBreakdown = { rings: 0, landing: 0, fuel: 0, hull: 0, total: 0, grade: 'A' };
+    bannerText = 'FLY THROUGH RING 1 / 8';
+  }
+
+  function computeLandingScore() {
+    const centerOffset = Math.abs(plane.x - TERRAIN.runwayX);
+    const alignFactor = Math.max(0.2, 1 - centerOffset / (TERRAIN.runwayWidth * 0.6));
+    const hullFactor = plane.hull / 100;
+    const landing = Math.round(MISSION.landingBaseScore * alignFactor * (0.5 + 0.5 * hullFactor));
+    const fuel = Math.round(plane.fuel * MISSION.fuelBonusMultiplier);
+    const hull = Math.round(plane.hull * MISSION.hullBonusMultiplier);
+    const total = scoreBreakdown.rings + landing + fuel + hull;
+    const grade = total >= 3100 ? 'S' : total >= 2500 ? 'A' : total >= 1800 ? 'B' : 'C';
+    scoreBreakdown.landing = landing;
+    scoreBreakdown.fuel = fuel;
+    scoreBreakdown.hull = hull;
+    scoreBreakdown.total = total;
+    scoreBreakdown.grade = grade;
+  }
+
+  function step(dt, input, isDemo = false) {
+    const prevZ = plane.z;
+    const events = {
+      ringCleared: false,
+      ringCenter: false,
+      ringPostHit: false,
+      crashed: false,
+      landed: false,
+      scraped: false,
+      ringPos: null,
+    };
+
+    if (isDemo) {
+      plane.z += 42 * dt;
+      plane.propAngle += 32 * dt;
+      plane.y = 140 + Math.sin(plane.z * 0.002) * 14;
+      plane.roll = Math.sin(plane.z * 0.0015) * 0.14;
+      if (plane.z > 4200) plane.z = 200;
+      return events;
     }
 
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      item.y += item.speed * dt;
-      if (item.y > FIELD.groundY) {
-        item.active = false;
-        if (item.kind === KIND_BLOCK && !harmless) state.score += BLOCK.dodgePoints;
-        continue;
-      }
-      if (harmless || !overlaps(item, player)) continue;
-      if (item.kind === KIND_COIN) {
-        item.active = false;
-        state.score += COIN.points;
-        events |= EVENT_COIN;
-      } else if (player.invulnerable === 0) {
-        item.active = false;
-        state.lives -= 1;
-        player.invulnerable = PLAYER.invulnerable;
-        events |= EVENT_HIT;
-        if (state.lives === 0) {
-          events |= EVENT_OVER;
-          break;
+    if (phase === PHASE_LANDED || phase === PHASE_CRASHED) return events;
+
+    elapsed += dt;
+    const flightEvents = stepAircraft(plane, input, terrain, dt);
+    events.scraped = flightEvents.scraped;
+
+    if (flightEvents.crashed) {
+      phase = PHASE_CRASHED;
+      bannerText = `CRASHED: ${plane.crashReason.toUpperCase()}`;
+      scoreBreakdown.total = scoreBreakdown.rings;
+      events.crashed = true;
+      return events;
+    }
+
+    if (flightEvents.landed) {
+      phase = PHASE_LANDED;
+      computeLandingScore();
+      bannerText = 'LANDED — SORTIE COMPLETE';
+      events.landed = true;
+      return events;
+    }
+
+    // Check ring gates
+    if (phase === PHASE_RINGS && nextRingIndex < rings.length) {
+      const ring = rings[nextRingIndex];
+      const crossedZ = prevZ <= ring.z && plane.z >= ring.z;
+      const distXY = Math.hypot(plane.x - ring.x, plane.y - ring.y);
+
+      if (crossedZ) {
+        if (distXY <= ring.radius * 0.65) {
+          ring.cleared = true;
+          ringsCleared += 1;
+          scoreBreakdown.rings += MISSION.ringScoreCenter;
+          events.ringCleared = true;
+          events.ringCenter = true;
+          events.ringPos = { x: ring.x, y: ring.y, z: ring.z };
+          nextRingIndex += 1;
+        } else if (distXY <= MISSION.ringOuterRadius) {
+          ring.cleared = true;
+          ringsCleared += 1;
+          scoreBreakdown.rings += MISSION.ringScoreGraze;
+          events.ringCleared = true;
+          events.ringPos = { x: ring.x, y: ring.y, z: ring.z };
+          nextRingIndex += 1;
+        } else if (distXY <= MISSION.ringOuterRadius + 10 && plane.y < ring.y + 12) {
+          // Grazed support pylon
+          plane.hull = Math.max(0, plane.hull - 18);
+          plane.shake = 0.7;
+          events.ringPostHit = true;
+          ring.missed = true;
+          nextRingIndex += 1;
+          if (plane.hull <= 0) {
+            plane.crashReason = 'Ring pylon collision';
+            phase = PHASE_CRASHED;
+            events.crashed = true;
+          }
+        } else if (plane.z > ring.z + 35) {
+          ring.missed = true;
+          nextRingIndex += 1;
         }
       }
+
+      if (nextRingIndex >= rings.length) {
+        phase = PHASE_APPROACH;
+        bannerText = 'FINAL APPROACH — LOWER GEAR [G] & LAND ON RUNWAY';
+      } else {
+        bannerText = `FLY THROUGH RING ${nextRingIndex + 1} / ${rings.length}`;
+      }
     }
+
+    // Approach guidance & go-around check
+    if (phase === PHASE_APPROACH && plane.z > TERRAIN.runwayZStart + TERRAIN.runwayLength + 180 && !plane.onGround) {
+      bannerText = 'OVERSHOT RUNWAY — TURN AROUND OR RESTART [R]';
+    }
+
+    scoreBreakdown.total = scoreBreakdown.rings;
     return events;
   }
 
-  reset();
-  return { state, reset, step };
+  function getActiveTarget() {
+    if (phase === PHASE_RINGS && nextRingIndex < rings.length) {
+      const r = rings[nextRingIndex];
+      return { kind: 'ring', x: r.x, y: r.y, z: r.z, label: `RING ${nextRingIndex + 1}` };
+    }
+    return {
+      kind: 'runway',
+      x: TERRAIN.runwayX,
+      y: TERRAIN.runwayElevation + 4,
+      z: TERRAIN.runwayZStart + 160,
+      label: 'RUNWAY 36',
+    };
+  }
+
+  reset(seed);
+
+  return {
+    get state() {
+      return {
+        seed: currentSeed,
+        terrain,
+        plane,
+        rings,
+        nextRingIndex,
+        ringsCleared,
+        phase,
+        elapsed,
+        scoreBreakdown,
+        bannerText,
+      };
+    },
+    reset,
+    step,
+    getActiveTarget,
+  };
 }

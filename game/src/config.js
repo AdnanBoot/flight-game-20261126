@@ -1,61 +1,72 @@
-// Every tuning number and colour in one place. The playfield is a fixed 1280x720 logical area;
-// the renderer scales it to the window, so no rule below depends on the screen size.
+// Central tuning constants for RIDGELINE: simulation step, flight physics,
+// terrain dimensions, runway geometry, mission parameters, and HUD colors.
 
-export const FIELD = { width: 1280, height: 720, groundY: 664 };
-
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
+export const VIEW = Object.freeze({ width: 1280, height: 720, fov: 620 });
 
-export const PLAYER = {
-  width: 72,
-  height: 24,
-  speed: 560,
-  invulnerable: 1.5,
-};
+export const PHYSICS = Object.freeze({
+  minSpeed: 38,
+  stallSpeed: 54,
+  cruiseSpeed: 108,
+  maxSpeed: 178,
+  maxThrustAccel: 28,
+  dragCoeff: 0.0021,
+  gearDrag: 0.0009,
+  gravitySpeedCoupling: 24,
+  baseLiftSpeed: 88,
+  climbLiftFactor: 0.95,
+  bankLiftPenalty: 18,
+  pitchRate: 1.35,
+  rollRate: 2.2,
+  rollReturnRate: 0.9,
+  maxPitch: 0.68,
+  maxRoll: 1.15,
+  turnRateFactor: 0.62,
+  fuelBurnIdle: 0.16,
+  fuelBurnThrottle: 0.68,
+  safeTouchdownVsi: 9.5,
+  maxTouchdownSpeed: 98,
+  rolloutDecel: 26,
+  feetPerUnit: 12,
+  knotsPerUnit: 1,
+});
 
-export const LIVES = 3;
+export const TERRAIN = Object.freeze({
+  cellSize: 60,
+  drawDistance: 2100,
+  nearDistance: 35,
+  gridStepsZ: 38,
+  gridHalfWidth: 16,
+  riverWidth: 52,
+  runwayX: 0,
+  runwayZStart: 6200,
+  runwayLength: 760,
+  runwayWidth: 76,
+  runwayElevation: 18,
+});
 
-export const BLOCK = {
-  minWidth: 40,
-  maxWidth: 110,
-  height: 36,
-  speed: 240,
-  speedPerLevel: 30,
-  speedJitter: 90,
-  interval: 0.55,
-  intervalScale: 0.88,
-  minInterval: 0.14,
-  dodgePoints: 1,
-};
+export const MISSION = Object.freeze({
+  ringCount: 8,
+  ringRadius: 34,
+  ringOuterRadius: 44,
+  ringScoreCenter: 250,
+  ringScoreGraze: 120,
+  landingBaseScore: 600,
+  fuelBonusMultiplier: 6,
+  hullBonusMultiplier: 4,
+});
 
-export const COIN = {
-  size: 24,
-  speed: 190,
-  speedPerLevel: 14,
-  interval: 1.4,
-  intervalJitter: 0.8,
-  points: 10,
-};
-
-/** Seconds of play per level, and the last level: speeds and spawn rates stop growing there. */
-export const LEVEL = { seconds: 12, max: 12 };
-
-/** How many falling things can exist at once; the pool is allocated once, at boot. */
-export const POOL_SIZE = 64;
-
-export const PALETTE = {
-  backdrop: '#11141b',
-  sky: '#1b1f2a',
-  ground: '#2a3040',
-  player: '#4fc3f7',
-  block: '#e5534b',
-  coin: '#f2c94c',
-  panel: '#252b38',
-  text: '#eef1f5',
-  muted: '#8b93a3',
-};
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-
-/** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'block-dodger.best';
+export const PALETTE = Object.freeze({
+  skyTop: '#16325b',
+  skyMid: '#3a6ea5',
+  skyHorizon: '#f2b880',
+  sunCore: '#fff6d6',
+  sunGlow: 'rgba(255, 206, 128, 0.35)',
+  hudPanel: 'rgba(11, 18, 28, 0.78)',
+  hudBorder: 'rgba(130, 195, 255, 0.35)',
+  hudText: '#eef5ff',
+  hudAmber: '#ffb84d',
+  hudCyan: '#6be6ff',
+  hudGreen: '#5ef09b',
+  hudRed: '#ff5c6c',
+});

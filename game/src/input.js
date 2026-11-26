@@ -1,53 +1,107 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Keyboard and optional mouse input state for flight controls and hotkeys.
+// Supports arrows + WASD + mouse steering, throttle keys, gear, pause, restart, mute.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
-
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
-
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
-    event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
-
-  return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
+export function createInput(canvas) {
+  const keys = new Set();
+  const state = {
+    pitch: 0,
+    roll: 0,
+    throttleDelta: 0,
+    mouseActive: false,
+    mouseX: 0,
+    mouseY: 0,
+    actions: {
+      start: false,
+      restart: false,
+      pause: false,
+      mute: false,
+      gear: false,
     },
   };
+
+  function onKeyDown(e) {
+    const code = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+      e.preventDefault();
+    }
+    if (!keys.has(code)) {
+      if (code === 'Space' || code === 'Enter') state.actions.start = true;
+      if (code === 'KeyR') state.actions.restart = true;
+      if (code === 'KeyP' || code === 'Escape') state.actions.pause = true;
+      if (code === 'KeyM') state.actions.mute = true;
+      if (code === 'KeyG') state.actions.gear = true;
+    }
+    keys.add(code);
+  }
+
+  function onKeyUp(e) {
+    keys.delete(e.code);
+  }
+
+  function onPointerMove(e) {
+    if (!state.mouseActive) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    state.mouseX = Math.max(-1, Math.min(1, nx));
+    state.mouseY = Math.max(-1, Math.min(1, ny));
+  }
+
+  function onPointerDown(e) {
+    state.actions.start = true;
+    if (e.button === 0) {
+      state.mouseActive = true;
+      onPointerMove(e);
+    }
+  }
+
+  function onPointerUp() {
+    state.mouseActive = false;
+    state.mouseX = 0;
+    state.mouseY = 0;
+  }
+
+  function onBlur() {
+    keys.clear();
+    state.mouseActive = false;
+  }
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+
+  function sample() {
+    let pitch = 0;
+    let roll = 0;
+    let throttleDelta = 0;
+
+    if (keys.has('ArrowUp')) pitch += 1;
+    if (keys.has('ArrowDown')) pitch -= 1;
+    if (keys.has('ArrowLeft') || keys.has('KeyA')) roll -= 1;
+    if (keys.has('ArrowRight') || keys.has('KeyD')) roll += 1;
+    if (keys.has('KeyW') || keys.has('Equal') || keys.has('ShiftLeft')) throttleDelta += 1;
+    if (keys.has('KeyS') || keys.has('Minus') || keys.has('ControlLeft')) throttleDelta -= 1;
+
+    if (state.mouseActive) {
+      roll = Math.abs(state.mouseX) > 0.08 ? state.mouseX : roll;
+      pitch = Math.abs(state.mouseY) > 0.08 ? -state.mouseY : pitch;
+    }
+
+    state.pitch = Math.max(-1, Math.min(1, pitch));
+    state.roll = Math.max(-1, Math.min(1, roll));
+    state.throttleDelta = throttleDelta;
+    return state;
+  }
+
+  function consumeAction(name) {
+    const fired = state.actions[name];
+    state.actions[name] = false;
+    return fired;
+  }
+
+  return { sample, consumeAction };
 }

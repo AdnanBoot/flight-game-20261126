@@ -47,6 +47,7 @@ export function stepAircraft(plane, input, terrain, dt) {
 
   if (plane.onGround) {
     // Runway rollout deceleration
+    plane.throttle = Math.max(0, plane.throttle - dt * 0.8);
     plane.pitch = Math.max(0, plane.pitch * (1 - dt * 4));
     plane.roll *= 1 - dt * 6;
     plane.speed = Math.max(0, plane.speed - (PHYSICS.rolloutDecel + (1 - effectiveThrottle) * 12) * dt);

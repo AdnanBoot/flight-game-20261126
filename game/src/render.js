@@ -80,10 +80,10 @@ function drawSkyAndMountains(ctx, cam, w, h) {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-w, -h * 1.4, w * 2, h * 1.6 + horizonShift);
 
-  // Warm ground haze below horizon
+  // Ground haze below horizon matching distant valley foliage
   const groundGrad = ctx.createLinearGradient(0, horizonShift - 10, 0, h * 1.2);
-  groundGrad.addColorStop(0, '#c89b6e');
-  groundGrad.addColorStop(0.25, '#556e48');
+  groundGrad.addColorStop(0, '#5a6e4c');
+  groundGrad.addColorStop(0.25, '#46613e');
   groundGrad.addColorStop(1, '#263829');
   ctx.fillStyle = groundGrad;
   ctx.fillRect(-w, horizonShift - 10, w * 2, h * 1.5);
@@ -108,7 +108,11 @@ function drawSkyAndMountains(ctx, cam, w, h) {
     const cy = horizonShift - 190 - (Math.abs(i) % 3) * 42;
     ctx.beginPath();
     ctx.ellipse(cx, cy, 110, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
     ctx.ellipse(cx - 48, cy + 6, 65, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
     ctx.ellipse(cx + 52, cy + 5, 72, 17, 0, 0, Math.PI * 2);
     ctx.fill();
   }

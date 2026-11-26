@@ -51,7 +51,7 @@ export function stageShot(name, world, particles, cam) {
   const targetSeconds =
     name === 'cover' ? 9.2 :
     name === 'rings' ? 24.5 :
-    name === 'approach' ? 46.5 :
+    name === 'approach' ? 53.0 :
     name === 'landed' ? 95.0 : 0;
 
   if (targetSeconds === 0) {

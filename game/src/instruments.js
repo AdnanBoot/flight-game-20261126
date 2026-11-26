@@ -20,10 +20,10 @@ function drawDialBase(ctx, cx, cy, r, title) {
   ctx.arc(cx, cy, r - 5, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(180, 210, 240, 0.8)';
+  ctx.fillStyle = 'rgba(180, 210, 240, 0.85)';
   ctx.font = 'bold 10px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(title, cx, cy - r + 15);
+  ctx.fillText(title, cx, cy - 14);
   ctx.restore();
 }
 
@@ -178,17 +178,21 @@ function drawCompassStrip(ctx, w, plane, target) {
   ctx.clip();
 
   const pxPerDeg = 3.2;
-  for (let d = -60; d <= 60; d += 10) {
-    const tickDeg = Math.round((hdgDeg + d + 360) % 360);
-    const tx = w * 0.5 + d * pxPerDeg;
+  for (let deg = 0; deg < 360; deg += 10) {
+    let diff = deg - hdgDeg;
+    if (diff > 180) diff -= 360;
+    if (diff < -180) diff += 360;
+    if (Math.abs(diff) > 58) continue;
+
+    const tx = w * 0.5 + diff * pxPerDeg;
     ctx.strokeStyle = 'rgba(200, 225, 255, 0.5)';
     ctx.beginPath();
     ctx.moveTo(tx, y0 + 26);
     ctx.lineTo(tx, y0 + 34);
     ctx.stroke();
 
-    if (tickDeg % 30 === 0) {
-      const label = tickDeg === 0 ? 'N' : tickDeg === 90 ? 'E' : tickDeg === 180 ? 'S' : tickDeg === 270 ? 'W' : `${tickDeg}`;
+    if (deg % 30 === 0) {
+      const label = deg === 0 ? 'N' : deg === 90 ? 'E' : deg === 180 ? 'S' : deg === 270 ? 'W' : `${deg}`;
       ctx.fillStyle = PALETTE.hudText;
       ctx.font = 'bold 11px monospace';
       ctx.textAlign = 'center';
@@ -234,7 +238,7 @@ function drawVerticalBar(ctx, x, y, barW, barH, frac, label, valueText, fillColo
   ctx.fill();
   ctx.stroke();
 
-  const innerH = (barH - 28) * Math.max(0, Math.min(1, frac));
+  const innerH = (barH - 38) * Math.max(0, Math.min(1, frac));
   ctx.fillStyle = fillColor;
   ctx.fillRect(x + 6, y + barH - 20 - innerH, barW - 12, innerH);
 
@@ -281,6 +285,24 @@ export function drawInstruments(ctx, world, w, h) {
   ctx.fillStyle = plane.gearDown ? '#081a10' : PALETTE.hudAmber;
   ctx.font = 'bold 11px monospace';
   ctx.fillText(plane.gearDown ? 'GEAR: DOWN' : 'GEAR: UP [G]', 38, 97);
+
+  // Approach glideslope & centerline guidance
+  if (world.state.phase === 'approach' && !plane.onGround) {
+    const xErr = plane.x - target.x;
+    const alignText = Math.abs(xErr) < 22 ? 'LOC: ON' : xErr < 0 ? 'LOC: RIGHT' : 'LOC: LEFT';
+    const distRw = Math.max(40, target.z - plane.z);
+    const idealY = target.y + distRw * 0.085;
+    const yErr = plane.y - idealY;
+    const glideText = Math.abs(yErr) < 14 ? 'GS: ON' : yErr > 0 ? 'GS: HIGH' : 'GS: LOW';
+    ctx.fillStyle = PALETTE.hudPanel;
+    ctx.strokeStyle = PALETTE.hudCyan;
+    ctx.beginPath();
+    ctx.roundRect(144, 82, 184, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.hudCyan;
+    ctx.fillText(`${alignText}  ${glideText}`, 152, 97);
+  }
 
   // Score & controls (top-right)
   ctx.fillStyle = PALETTE.hudPanel;
